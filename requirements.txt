@@ -1,11 +1,15 @@
-# WhatsApp Bulk Sender — Dependencies
-python-telegram-bot==22.6
-requests==2.32.5
-pandas>=2.0.0,<3
-aiosqlite==0.22.1
+# wasend-merged — gabungan wasend + WA Panel (satu container, satu DB bersama)
+# FastAPI disatukan ke pin wasend (0.128.8): WA Panel hanya memakai API dasar
+# FastAPI (routing, Form, respons, StaticFiles, Jinja2Templates, lifespan)
+# yang stabil di kedua versi. Terverifikasi boot di 0.128.8 (uji lokal 10 Des 2026).
 fastapi==0.128.8
 uvicorn==0.40.0
-python-dotenv==1.2.1
-phonenumbers==9.0.23
-python-multipart>=0.0.9
+aiosqlite==0.22.1
+requests==2.32.5
+python-multipart==0.0.20
+jinja2==3.1.5
 streamlit==1.54.0
+pandas>=2.0.0,<3
+phonenumbers==9.0.23
+python-telegram-bot==22.6
+python-dotenv==1.2.1

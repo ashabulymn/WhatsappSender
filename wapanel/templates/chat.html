@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Chat — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="chathead">
+  <a href="{{ root_path }}/devices">← Perangkat</a>
+  <strong id="devtitle">{{ device.device_name or device.gowa_device_id }}</strong>
+  <span class="muted small" id="devsub">{{ device.phone or device.gowa_device_id }}</span>
+</div>
+<div class="chatlayout">
+  <aside class="chatlist">
+    <input id="search" placeholder="Cari chat…" oninput="renderChats()">
+    <div id="chats"><p class="muted pad">Memuat…</p></div>
+  </aside>
+  <section class="conv">
+    <div id="convhead" class="convhead muted">Pilih chat di kiri</div>
+    <div id="msgs" class="msgs"></div>
+    <form id="sendform" class="sendbar hidden">
+      <input id="msgin" placeholder="Ketik pesan…" autocomplete="off">
+      <button class="btn primary" type="submit">Kirim</button>
+    </form>
+  </section>
+</div>
+<script>
+const DID = {{ device.gowa_device_id|tojson }};
+const RP = '{{ root_path }}';
+let CHATS = [], ACTIVE = null, LAST_ID = 0, MSG_CACHE = {};
+
+function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtTime(ts){
+  if(!ts) return '';
+  const d = new Date(ts.replace(' ','T'));
+  return isNaN(d) ? '' : d.toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+async function loadChats(){
+  const r = await fetch(RP + '/api/chats?device='+encodeURIComponent(DID));
+  if(!r.ok){ location.href = RP + '/login'; return; }
+  const j = await r.json();
+  CHATS = j.chats||[];
+  renderChats();
+}
+function renderChats(){
+  const q = (document.getElementById('search').value||'').toLowerCase();
+  const box = document.getElementById('chats');
+  const items = CHATS.filter(c=>(c.chat_name||'').toLowerCase().includes(q));
+  box.innerHTML = items.length ? items.map(c=>`
+    <div class="chatitem ${ACTIVE===c.chat_jid?'active':''}" onclick="openChat('${esc(c.chat_jid)}')">
+      <div class="avatar">${esc((c.chat_name||'?').trim().charAt(0).toUpperCase())}</div>
+      <div class="cinfo">
+        <div class="cname">${esc(c.chat_name||c.chat_jid)}</div>
+        <div class="cprev">${c.last_dir==='out'?'✓ ':''}${esc((c.last_body||'').slice(0,60))}</div>
+      </div>
+      <div class="ctime">${fmtTime(c.last_at)}</div>
+    </div>`).join('') : '<p class="muted pad">Belum ada chat. Pesan masuk & terkirim akan muncul di sini.</p>';
+}
+
+async function openChat(jid){
+  ACTIVE = jid; LAST_ID = 0; MSG_CACHE = {};
+  renderChats();
+  const c = CHATS.find(x=>x.chat_jid===jid);
+  document.getElementById('convhead').innerHTML = '<strong>'+esc(c?.chat_name||jid)+'</strong>';
+  document.getElementById('sendform').classList.remove('hidden');
+  const r = await fetch(RP + '/api/messages?device='+encodeURIComponent(DID)+'&chat='+encodeURIComponent(jid));
+  const j = await r.json();
+  const box = document.getElementById('msgs');
+  box.innerHTML='';
+  (j.messages||[]).forEach(m=>{ addMsg(m); if(m.id>LAST_ID) LAST_ID=m.id; });
+  box.scrollTop = box.scrollHeight;
+}
+
+function addMsg(m){
+  if(MSG_CACHE[m.id]) return;
+  MSG_CACHE[m.id]=1;
+  const box = document.getElementById('msgs');
+  const div = document.createElement('div');
+  div.className = 'msg '+(m.direction==='out'?'out':'in');
+  div.innerHTML = `<div class="bubble">${esc(m.body).replace(/\n/g,'<br>')}<span class="mtime">${fmtTime(m.created_at)}</span></div>`;
+  box.appendChild(div);
+}
+
+async function poll(){
+  if(!ACTIVE) return;
+  const r = await fetch(RP + '/api/updates?device='+encodeURIComponent(DID)+'&since='+LAST_ID);
+  if(!r.ok) return;
+  const j = await r.json();
+  const box = document.getElementById('msgs');
+  let added=false;
+  (j.updates||[]).forEach(m=>{
+    if(m.chat_jid===ACTIVE){ addMsg(m); added=true; }
+    if(m.id>LAST_ID) LAST_ID=m.id;
+  });
+  if(added){ box.scrollTop = box.scrollHeight; loadChats(); }
+}
+
+document.getElementById('sendform').onsubmit = async e=>{
+  e.preventDefault();
+  const inp = document.getElementById('msgin');
+  const text = inp.value.trim();
+  if(!text || !ACTIVE) return;
+  inp.value='';
+  const r = await fetch(RP + '/api/send',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({device:DID, chat:ACTIVE, body:text})});
+  const j = await r.json();
+  if(!j.ok){ alert('Gagal mengirim: '+(j.error||'')); inp.value=text; return; }
+  poll();
+};
+
+loadChats();
+setInterval(poll, 3000);
+setInterval(loadChats, 30000);
+</script>
+{% endblock %}

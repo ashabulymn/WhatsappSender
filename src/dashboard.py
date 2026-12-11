@@ -557,6 +557,19 @@ with st.sidebar:
             st.rerun()
     page = st.session_state.page
 
+    # WA Panel (merged): chat ala WhatsApp Web di /panel (proses terpisah,
+    # satu DB bersama). link_button menolak URL relatif di sebagian versi
+    # Streamlit, jadi fallback ke anchor HTML.
+    st.divider()
+    try:
+        st.link_button("💬 WA Panel", "/panel/", use_container_width=True)
+    except Exception:
+        st.markdown(
+            '<a href="/panel/" target="_self" style="display:block;text-align:center;'
+            'padding:0.5rem 1rem;border:1px solid var(--wa-accent);border-radius:0.5rem;'
+            'color:var(--wa-accent);text-decoration:none;">💬 WA Panel</a>',
+            unsafe_allow_html=True)
+
     st.divider()
     _b1, _b2 = st.columns([1, 1.7])
     with _b1:

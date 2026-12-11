@@ -190,6 +190,21 @@ async def _handle_gowa_event(body: dict) -> None:
     )
     logger.info("GoWA webhook: stored reply from %s (stop=%s)", phone, is_stop)
 
+    # Bridge ke chat WA Panel (tabel chat_messages bersama, satu DB).
+    _from_jid = str(payload.get("from") or "")
+    _digits = "".join(c for c in _from_jid.split("@", 1)[0] if c.isdigit())
+    _chat_jid = f"{_digits}@s.whatsapp.net" if _digits else _from_jid
+    await database.save_chat_message(
+        user_id=user_id,
+        device_id=session_id,
+        chat_jid=_chat_jid,
+        chat_name=str(payload.get("sender_name") or payload.get("push_name") or ""),
+        direction="in",
+        sender=str(payload.get("sender") or ""),
+        body=text.strip(),
+        wa_message_id=str(payload.get("id") or ""),
+    )
+
     if is_stop:
         added = await database.add_blocked(user_id, phone, reason="STOP (webhook)")
         logger.info("GoWA webhook: STOP from %s -> blocklist %s",

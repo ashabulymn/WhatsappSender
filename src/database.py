@@ -1163,6 +1163,30 @@ async def _ensure_extra_tables(db: aiosqlite.Connection):
     await db.executescript(_VARIANT_SCHEMA)
     await db.executescript(_SCHEDULED_SCHEMA)
     await db.executescript(_DEVICES_SCHEMA)
+    # WA Panel compatibility (shared DB): phone column on user_devices
+    _dev_cols = await _table_columns(db, "user_devices")
+    if "phone" not in _dev_cols:
+        await db.execute("ALTER TABLE user_devices ADD COLUMN phone TEXT DEFAULT ''")
+    # chat_messages (WA Panel chat view; also filled by the webhook bridge)
+    await db.execute(
+        """CREATE TABLE IF NOT EXISTS chat_messages (
+               id              INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id         INTEGER NOT NULL,
+               device_id       TEXT NOT NULL DEFAULT '',
+               chat_jid        TEXT NOT NULL DEFAULT '',
+               chat_name       TEXT DEFAULT '',
+               direction       TEXT NOT NULL DEFAULT 'in',
+               sender          TEXT DEFAULT '',
+               body            TEXT DEFAULT '',
+               wa_message_id   TEXT DEFAULT '',
+               created_at      TEXT DEFAULT (datetime('now'))
+           )""")
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_chat_msg_lookup "
+        "ON chat_messages(user_id, device_id, chat_jid, id)")
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_msg_waid "
+        "ON chat_messages(device_id, wa_message_id)")
     # Migrate legacy single-device columns into user_devices (idempotent)
     await db.execute(
         """INSERT OR IGNORE INTO user_devices (user_id, gowa_device_id, device_name, is_default)
@@ -1450,6 +1474,41 @@ async def log_incoming_reply(user_id: int, device_id: str, phone: str,
                VALUES (?, ?, ?, ?, ?)""",
             (user_id, device_id or "", phone, message_text or "",
              1 if is_stop else 0))
+        await db.commit()
+        return cursor.lastrowid or 0
+    finally:
+        await db.close()
+
+
+async def save_chat_message(user_id: int, device_id: str, chat_jid: str,
+                            chat_name: str = "", direction: str = "in",
+                            sender: str = "", body: str = "",
+                            wa_message_id: str = "") -> int:
+    """Store one chat message for the WA Panel chat view. Returns row id
+    (0 if an identical wa_message_id was already stored).
+
+    Mirrors wapanel db.save_message. A missing wa_message_id gets a unique
+    token so the (device_id, wa_message_id) unique index never drops
+    id-less messages.
+    """
+    import uuid
+    if not wa_message_id:
+        wa_message_id = f"noid-{uuid.uuid4().hex[:16]}"
+    db = await _connect()
+    try:
+        await _ensure_extra_tables(db)
+        cursor = await db.execute(
+            """INSERT OR IGNORE INTO chat_messages
+               (user_id, device_id, chat_jid, chat_name, direction, sender, body, wa_message_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (user_id, device_id or "", chat_jid or "", chat_name or "", direction,
+             sender or "", body or "", wa_message_id))
+        if chat_name:
+            await db.execute(
+                """UPDATE chat_messages SET chat_name = ?
+                   WHERE user_id = ? AND device_id = ? AND chat_jid = ?
+                     AND (chat_name IS NULL OR chat_name = '')""",
+                (chat_name, user_id, device_id or "", chat_jid or ""))
         await db.commit()
         return cursor.lastrowid or 0
     finally:

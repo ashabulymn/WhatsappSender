@@ -1,0 +1,20 @@
+# wasend-merged — satu port keluar (:8080), routing per path.
+# /panel/*      -> WA Panel (:8001, root_path /panel)
+# /gowa-incoming, /webhook*, /twilio-status, /health -> webhook wasend (:8000)
+# sisanya       -> dashboard Streamlit (:8501, termasuk websocket /_stcore/stream)
+:8080 {
+	redir /panel /panel/ 308
+
+	handle_path /panel/* {
+		reverse_proxy 127.0.0.1:8001
+	}
+
+	@webhook path /gowa-incoming /webhook /webhook/* /twilio-status /health
+	handle @webhook {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8501
+	}
+}

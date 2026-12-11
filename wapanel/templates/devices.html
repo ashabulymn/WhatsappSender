@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Perangkat — {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Perangkat WhatsApp saya</h1>
+<p class="muted">Maksimal {{ max_devices }} perangkat per user. Setiap perangkat ditautkan dengan scan QR dari HP Anda.</p>
+
+<div id="devlist" class="devgrid"><p class="muted">Memuat…</p></div>
+
+<div class="card">
+  <h2>Tambah perangkat</h2>
+  <form id="addform" class="rowform">
+    <input id="devname" placeholder="Nama perangkat (mis. HP utama)" maxlength="60">
+    <button class="btn primary" type="submit">Buat & tampilkan QR</button>
+  </form>
+  <p id="adderr" class="err"></p>
+</div>
+
+<div id="qrmodal" class="modal hidden">
+  <div class="modalbox">
+    <h2>Tautkan perangkat</h2>
+    <p class="muted">Buka WhatsApp di HP → Perangkat Tertaut → Tautkan perangkat, lalu scan kode di bawah.</p>
+    <img id="qrimg" alt="QR Code" style="max-width:260px">
+    <p id="qrtimer" class="muted"></p>
+    <div id="pairbox" class="hidden">
+      <p class="muted">Atau pakai kode pairing — masukkan nomor HP lalu ketik kode ini di HP Anda:</p>
+      <form id="pairform" class="rowform">
+        <input id="pairphone" placeholder="62812xxxxxxx">
+        <button class="btn" type="submit">Minta kode</button>
+      </form>
+      <p id="paircode" class="bigcode"></p>
+    </div>
+    <p><button class="btn" id="showpair">Pakai kode pairing</button></p>
+    <p><button class="btn primary" id="qrdone">Selesai</button></p>
+  </div>
+</div>
+
+<script>
+const RP = '{{ root_path }}';
+const list = document.getElementById('devlist');
+let IS_ADMIN = false;
+
+function stateBadge(s){
+  const map = {connected:'ok', logged_in:'ok', connecting:'warn', disconnected:'bad', unknown:'muted'};
+  return `<span class="badge ${map[s]||'muted'}">${s}</span>`;
+}
+
+async function load(){
+  const r = await fetch(RP + '/api/devices');
+  if(!r.ok){ location.href = RP + '/login'; return; }
+  const j = await r.json();
+  IS_ADMIN = !!j.admin;
+  const devs = j.devices || [];
+  if(!devs.length){ list.innerHTML = '<p class="muted">Belum ada perangkat. Tambahkan di bawah.</p>'; return; }
+  list.innerHTML = devs.map(d=>`
+    <div class="card dev">
+      <div class="devhead">
+        <strong>${esc(d.device_name||d.gowa_device_id)}</strong>
+        ${stateBadge(d.state)}
+      </div>
+      <div class="muted small">${d.owner?('Pemilik: '+esc(d.owner)+' · '):''}${esc(d.phone||d.wa_name||d.gowa_device_id)}</div>
+      <div class="btnrow">
+        <button class="btn primary" onclick="openChat('${d.gowa_device_id}')">💬 Buka Chat</button>
+        <button class="btn" onclick="showQR('${d.gowa_device_id}')">🔗 Tautkan Ulang</button>
+        <button class="btn" onclick="renameDev('${d.gowa_device_id}')">✏️ Nama</button>
+        <button class="btn danger" onclick="logoutDev('${d.gowa_device_id}')">⏏️ Logout</button>
+        <button class="btn danger" onclick="delDev('${d.gowa_device_id}')">🗑 Hapus</button>
+      </div>
+    </div>`).join('');
+}
+function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function openChat(did){ location.href = RP + '/chat?device='+encodeURIComponent(did); }
+
+let qrTimerInt=null, qrDid=null;
+async function showQR(did){
+  qrDid = did;
+  const r = await fetch(RP + '/api/devices/'+encodeURIComponent(did)+'/qr');
+  const j = await r.json();
+  if(!j.ok){ alert('Gagal: '+(j.error||'')); return; }
+  document.getElementById('qrimg').src = j.qr_link;
+  document.getElementById('pairbox').classList.add('hidden');
+  document.getElementById('paircode').textContent='';
+  document.getElementById('qrmodal').classList.remove('hidden');
+  let t = j.qr_duration||30;
+  clearInterval(qrTimerInt);
+  const el = document.getElementById('qrtimer');
+  el.textContent = 'QR berlaku '+t+' detik — memuat ulang otomatis…';
+  qrTimerInt = setInterval(async ()=>{
+    t--;
+    if(t<=0){
+      const r2 = await fetch(RP + '/api/devices/'+encodeURIComponent(qrDid)+'/qr');
+      const j2 = await r2.json();
+      if(j2.ok){ document.getElementById('qrimg').src=j2.qr_link; t=j2.qr_duration||30; }
+      else { clearInterval(qrTimerInt); el.textContent='QR kedaluwarsa.'; }
+    } else el.textContent = 'QR berlaku '+t+' detik — memuat ulang otomatis…';
+  },1000);
+}
+document.getElementById('showpair').onclick = ()=>document.getElementById('pairbox').classList.toggle('hidden');
+document.getElementById('pairform').onsubmit = async e=>{
+  e.preventDefault();
+  const ph = document.getElementById('pairphone').value.trim();
+  const r = await fetch(RP + '/api/devices/'+encodeURIComponent(qrDid)+'/pairing-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:ph})});
+  const j = await r.json();
+  document.getElementById('paircode').textContent = j.ok ? j.pair_code : ('Gagal: '+(j.error||''));
+};
+document.getElementById('qrdone').onclick = ()=>{
+  document.getElementById('qrmodal').classList.add('hidden');
+  clearInterval(qrTimerInt); load();
+};
+document.getElementById('addform').onsubmit = async e=>{
+  e.preventDefault();
+  const name = document.getElementById('devname').value.trim();
+  const r = await fetch(RP + '/api/devices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_name:name})});
+  const j = await r.json();
+  if(!j.ok){ document.getElementById('adderr').textContent = j.error||'Gagal'; return; }
+  document.getElementById('adderr').textContent='';
+  document.getElementById('devname').value='';
+  load(); showQR(j.device.gowa_device_id);
+};
+async function renameDev(did){
+  const n = prompt('Nama baru perangkat:');
+  if(n===null) return;
+  await fetch(RP + '/api/devices/'+encodeURIComponent(did),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_name:n})});
+  load();
+}
+async function logoutDev(did){
+  if(!confirm('Logout perangkat ini dari WhatsApp?')) return;
+  await fetch(RP + '/api/devices/'+encodeURIComponent(did)+'/logout',{method:'POST'});
+  load();
+}
+async function delDev(did){
+  if(!confirm('Hapus perangkat ini? Slot di GoWA juga ikut dihapus.')) return;
+  await fetch(RP + '/api/devices/'+encodeURIComponent(did),{method:'DELETE'});
+  load();
+}
+load();
+setInterval(load, 15000);
+</script>
+{% endblock %}
