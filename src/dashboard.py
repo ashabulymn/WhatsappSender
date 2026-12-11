@@ -558,14 +558,19 @@ with st.sidebar:
     page = st.session_state.page
 
     # WA Panel (merged): chat ala WhatsApp Web di /panel (proses terpisah,
-    # satu DB bersama). link_button menolak URL relatif di sebagian versi
+    # satu DB bersama). Satu login: token sesi dashboard (?s=) diteruskan
+    # ke /panel/sso supaya panel tidak meminta login lagi. Catatan: saat
+    # admin impersonate, token tetap milik admin, jadi panel terbuka
+    # sebagai admin. link_button menolak URL relatif di sebagian versi
     # Streamlit, jadi fallback ke anchor HTML.
     st.divider()
+    _s_tok = st.query_params.get("s", "")
+    _panel_url = f"/panel/sso?s={_s_tok}" if _s_tok else "/panel/"
     try:
-        st.link_button("💬 WA Panel", "/panel/", use_container_width=True)
+        st.link_button("💬 WA Panel", _panel_url, use_container_width=True)
     except Exception:
         st.markdown(
-            '<a href="/panel/" target="_self" style="display:block;text-align:center;'
+            f'<a href="{_panel_url}" target="_self" style="display:block;text-align:center;'
             'padding:0.5rem 1rem;border:1px solid var(--wa-accent);border-radius:0.5rem;'
             'color:var(--wa-accent);text-decoration:none;">💬 WA Panel</a>',
             unsafe_allow_html=True)

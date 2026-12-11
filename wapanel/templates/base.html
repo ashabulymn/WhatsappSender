@@ -11,6 +11,7 @@
   <a class="brand" href="{{ root_path }}/devices">💬 {{ app_name }}</a>
   <nav>
     {% if user %}
+      {% if root_path %}<a href="{{ root_path }}/sso-dashboard">Wasend</a>{% endif %}
       <a href="{{ root_path }}/devices">Perangkat</a>
       <span class="who">{{ user.username }}{% if user.is_admin %} (admin){% endif %}</span>
       <form action="{{ root_path }}/logout" method="post" class="inline"><button class="linkbtn" type="submit">Keluar</button></form>

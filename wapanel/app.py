@@ -126,6 +126,37 @@ async def logout(request: Request):
     return resp
 
 
+# -- satu login (merged) -------------------------------------------------
+# Dashboard wasend dan panel berbagi tabel user_sessions yang sama, jadi
+# token sesi dashboard (?s=) valid di sini. /sso memvalidasinya lalu
+# membuat sesi panel sendiri (cookie baru), tanpa login ulang.
+
+@app.get("/sso")
+async def sso_from_dashboard(request: Request, s: str = ""):
+    user = await db.get_session_user(auth.hash_token(s)) if s else None
+    if not user:
+        return _need_login(request)
+    token = auth.new_token()
+    await db.create_session(user["id"], auth.hash_token(token))
+    resp = RedirectResponse(_url(request, "/devices"), status_code=302)
+    resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax",
+                    max_age=30 * 86400, path="/")
+    return resp
+
+
+@app.get("/sso-dashboard")
+async def sso_to_dashboard(request: Request):
+    """Dari panel ke dashboard wasend tanpa login lagi (merged saja):
+    buat token sesi baru di tabel bersama; dashboard memulihkan login
+    dari ?s=. Standalone (tanpa root_path) tidak berlaku."""
+    user = await current_user(request)
+    if not user or not request.scope.get("root_path"):
+        return _need_login(request)
+    token = auth.new_token()
+    await db.create_session(user["id"], auth.hash_token(token))
+    return RedirectResponse(f"/?s={token}", status_code=302)
+
+
 # -- pages -------------------------------------------------------------
 
 @app.get("/")
